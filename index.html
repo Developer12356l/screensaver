@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Bouncing Clock + Photo (Liquid Glass)</title>
+  <style>
+    :root{--clock-size:130px}
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,Arial;background:#0f0f0f}
+    body{overflow:hidden}
+
+    /* Liquid glass effect */
+    .glass {
+      background: rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(12px) saturate(180%);
+      -webkit-backdrop-filter: blur(12px) saturate(180%);
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+      color: #fff;
+    }
+
+    /* Photo */
+    #photo{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:0}
+
+    /* Controls */
+    .controls{position:fixed;left:16px;top:16px;padding:12px;display:flex;gap:10px;align-items:center;z-index:40}
+    .btn{cursor:pointer;padding:8px 10px;border-radius:10px;border:none;background:rgba(255,255,255,0.08);color:#fff}
+    input[type=range]{width:110px}
+
+    /* Clock */
+    #clock{position:fixed;z-index:30;width:var(--clock-size);height:var(--clock-size);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px;color:#fff;pointer-events:none;text-align:center;}
+    #clock .time{font-size:20px;font-weight:700;text-shadow:0 0 6px rgba(255,255,255,0.6);}
+    #clock .date{font-size:12px;opacity:.85;margin-top:6px;text-shadow:0 0 4px rgba(255,255,255,0.5);}
+
+    /* Smooth transitions when hiding UI */
+    .controls{transition:opacity .25s ease, transform .25s ease}
+  </style>
+</head>
+<body>
+  <img id="photo" alt="background photo" />
+
+  <div class="controls glass" id="uiBox">
+    <label class="btn" for="fileInput" id="uploadLabel">Upload Photo</label>
+    <input id="fileInput" type="file" accept="image/*" style="display:none" />
+    <button class="btn" id="clearBtn">Clear</button>
+    <button class="btn" id="pauseBtn">Pause</button>
+    <button class="btn" id="hideUIBtn">Hide UI</button>
+    <button class="btn" id="fsBtn">Fullscreen</button>
+    <input id="speed" type="range" min="0.3" max="3" step="0.1" value="1" title="Speed" />
+  </div>
+
+  <div id="clock" class="glass" aria-hidden="true">
+    <div class="time">00:00:00</div>
+    <div class="date"></div>
+  </div>
+
+<script>
+(function(){
+  const fileInput = document.getElementById('fileInput');
+  const photo = document.getElementById('photo');
+  const clearBtn = document.getElementById('clearBtn');
+  const clock = document.getElementById('clock');
+  const timeEl = clock.querySelector('.time');
+  const dateEl = clock.querySelector('.date');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const uiBox = document.getElementById('uiBox');
+  const hideUIBtn = document.getElementById('hideUIBtn');
+  const speedInput = document.getElementById('speed');
+  const fsBtn = document.getElementById('fsBtn');
+
+  // Photo upload
+  fileInput.addEventListener('change', (e)=>{
+    const f = e.target.files && e.target.files[0];
+    if(!f) return;
+    const reader = new FileReader();
+    reader.onload = ev => { photo.src = ev.target.result; photo.style.display = 'block'; };
+    reader.readAsDataURL(f);
+  });
+  clearBtn.addEventListener('click', ()=>{ photo.src=''; photo.style.display='none'; fileInput.value=''; });
+
+  // Clock update
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function updateClock(){
+    const d = new Date();
+    timeEl.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    dateEl.textContent = d.toLocaleDateString();
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // Initialize position
+  function setStylePos(x,y){ clock.style.left = x + 'px'; clock.style.top = y + 'px'; }
+  function initPosition(){
+    const cw = clock.offsetWidth || 120;
+    const ch = clock.offsetHeight || 120;
+    const x = Math.max(0, Math.min(window.innerWidth - cw, Math.random()*(window.innerWidth - cw)));
+    const y = Math.max(0, Math.min(window.innerHeight - ch, Math.random()*(window.innerHeight - ch)));
+    setStylePos(x,y);
+  }
+  initPosition();
+
+  let vx = 180;
+  let vy = 140;
+  let last = performance.now();
+  let paused = false;
+
+  function animate(now){
+    try{
+      const dt = Math.min(0.05, (now - last)/1000);
+      last = now;
+      if(!paused){
+        const sp = parseFloat(speedInput.value) || 1;
+        const rect = clock.getBoundingClientRect();
+        let x = rect.left + vx * dt * sp;
+        let y = rect.top + vy * dt * sp;
+        const W = window.innerWidth, H = window.innerHeight;
+
+        if(x <= 0){ x = 0; vx = Math.abs(vx); }
+        else if(x + rect.width >= W){ x = W - rect.width; vx = -Math.abs(vx); }
+
+        if(y <= 0){ y = 0; vy = Math.abs(vy); }
+        else if(y + rect.height >= H){ y = H - rect.height; vy = -Math.abs(vy); }
+
+        setStylePos(Math.round(x), Math.round(y));
+      }
+    }catch(e){ console.error('Animation error:', e); }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+
+  pauseBtn.addEventListener('click', ()=>{ paused = !paused; pauseBtn.textContent = paused ? 'Resume' : 'Pause'; });
+
+  hideUIBtn.addEventListener('click', ()=>{
+    if(getComputedStyle(uiBox).opacity === '0'){
+      uiBox.style.opacity = '1'; uiBox.style.pointerEvents = 'auto'; hideUIBtn.textContent = 'Hide UI';
+    } else {
+      uiBox.style.opacity = '0'; uiBox.style.pointerEvents = 'none'; hideUIBtn.textContent = 'Show UI';
+    }
+  });
+
+  document.body.addEventListener('click', (e)=>{
+    if(e.target.closest('#uiBox')) return;
+    const cw = clock.offsetWidth, ch = clock.offsetHeight;
+    const nx = Math.max(0, Math.min(window.innerWidth - cw, e.clientX - cw/2));
+    const ny = Math.max(0, Math.min(window.innerHeight - ch, e.clientY - ch/2));
+    setStylePos(nx, ny);
+    vx = (Math.random() > 0.5 ? 1 : -1) * (120 + Math.random()*220);
+    vy = (Math.random() > 0.5 ? 1 : -1) * (100 + Math.random()*200);
+  });
+
+  window.addEventListener('resize', ()=>{
+    const rect = clock.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    let x = rect.left, y = rect.top;
+    if(x + rect.width > W) x = W - rect.width;
+    if(y + rect.height > H) y = H - rect.height;
+    x = Math.max(0, x); y = Math.max(0, y);
+    setStylePos(x,y);
+  });
+
+  // Fullscreen toggle
+  fsBtn.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => {
+        fsBtn.textContent = 'Exit Fullscreen';
+      }).catch(err => {
+        console.error(`Error attempting fullscreen: ${err.message}`);
+      });
+    } else {
+      document.exitFullscreen().then(() => {
+        fsBtn.textContent = 'Fullscreen';
+      });
+    }
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    fsBtn.textContent = document.fullscreenElement ? 'Exit Fullscreen' : 'Fullscreen';
+  });
+
+})();
+</script>
+</body>
+</html>
